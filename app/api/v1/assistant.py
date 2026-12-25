@@ -1,13 +1,21 @@
-"""Dispatch triage endpoint backed by a pluggable advisor protocol."""
+"""Dispatch triage and grounded RAG assistant endpoints."""
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
 from app.db.models import User, UserRole
 from app.db.session import get_db
 from app.domain.dispatch_advisor import DispatchAdvisor, RuleBasedDispatchAdvisor
-from app.schemas.shipment import TriageResponse
+from app.schemas.shipment import (
+    AssistantAskRequest,
+    AssistantAskResponse,
+    CitationResponse,
+    ToolCallResponse,
+    TriageResponse,
+)
+from app.services.assistant_service import ask_dispatch_assistant, stream_assistant_events
 from app.services.shipment_service import build_shipment_snapshot, get_shipment_with_events
 
 router = APIRouter(prefix="/assistant", tags=["Dispatch Assistant"])
@@ -33,4 +41,59 @@ def triage_shipment(
         recommended_action=recommendation.recommended_action,
         engine=recommendation.engine,
         hours_to_sla=recommendation.hours_to_sla,
+    )
+
+
+@router.post("/ask", response_model=AssistantAskResponse)
+def ask_assistant(
+    payload: AssistantAskRequest,
+    _current_user: User = Depends(require_roles(UserRole.DISPATCHER, UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+    advisor: DispatchAdvisor = Depends(get_dispatch_advisor),
+) -> AssistantAskResponse:
+    result = ask_dispatch_assistant(
+        db,
+        question=payload.question,
+        shipment_id=payload.shipment_id,
+        top_k=payload.top_k,
+        advisor=advisor,
+    )
+    return AssistantAskResponse(
+        answer=result.answer,
+        citations=[
+            CitationResponse(
+                citation=c.citation,
+                title=c.title,
+                section=c.section,
+                score=c.score,
+            )
+            for c in result.citations
+        ],
+        tool_calls=[
+            ToolCallResponse(tool=t.tool, arguments=t.arguments, result=t.result)
+            for t in result.tool_calls
+        ],
+        engine=result.engine,
+        abstained=result.abstained,
+    )
+
+
+@router.post("/ask/stream")
+def ask_assistant_stream(
+    payload: AssistantAskRequest,
+    _current_user: User = Depends(require_roles(UserRole.DISPATCHER, UserRole.ADMIN)),
+    db: Session = Depends(get_db),
+    advisor: DispatchAdvisor = Depends(get_dispatch_advisor),
+) -> StreamingResponse:
+    result = ask_dispatch_assistant(
+        db,
+        question=payload.question,
+        shipment_id=payload.shipment_id,
+        top_k=payload.top_k,
+        advisor=advisor,
+    )
+    return StreamingResponse(
+        stream_assistant_events(result),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )

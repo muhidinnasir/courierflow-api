@@ -99,3 +99,30 @@ class TriageResponse(BaseModel):
     recommended_action: str
     engine: str
     hours_to_sla: float
+
+
+class AssistantAskRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=1000)
+    shipment_id: str | None = Field(default=None, max_length=36)
+    top_k: int = Field(default=3, ge=1, le=5)
+
+
+class CitationResponse(BaseModel):
+    citation: str
+    title: str
+    section: str
+    score: float
+
+
+class ToolCallResponse(BaseModel):
+    tool: str
+    arguments: dict[str, str]
+    result: dict[str, object]
+
+
+class AssistantAskResponse(BaseModel):
+    answer: str
+    citations: list[CitationResponse]
+    tool_calls: list[ToolCallResponse]
+    engine: str
+    abstained: bool
