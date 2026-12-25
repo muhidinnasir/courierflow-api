@@ -11,7 +11,9 @@ flowchart LR
 
     API --> DB[("PostgreSQL 16<br/>(SQLite in local dev)")]
     API --> Redis[("Redis 7<br/>(Roadmap: cache & rate limits)")]
-    API --> Advisor["DispatchAdvisor Port<br/>(Rule-based v1 -> LLM/RAG v2)"]
+    API --> Advisor["DispatchAdvisor Port<br/>(rule-based SLA triage)"]
+    API --> Assistant["Dispatch Assistant<br/>(procedure search, tools, citations)"]
+    Assistant --> Advisor
 ```
 
 ## Container & Module Boundaries (C4 Level 2 / Modular Monolith)

@@ -17,10 +17,12 @@ flowchart LR
     Clients["Web / Mobile / Public Tracking"] --> API["FastAPI (Modular Monolith)<br/>RBAC · State Machine · Idempotency"]
     API --> DB[("PostgreSQL 16<br/>(SQLite in local tests)")]
     API --> Redis[("Redis 7<br/>(Compose service, future cache/limits)")]
-    API --> Advisor["DispatchAdvisor Port<br/>(Rule-based v1 -> LLM/RAG v2)"]
+    API --> Advisor["DispatchAdvisor port<br/>(rule-based SLA triage)"]
+    API --> Assistant["Dispatch assistant<br/>(procedure search, tools, citations)"]
+    Assistant --> Advisor
 ```
 
-Full C4 diagrams, state machine, failure modes, and capacity notes live in [`docs/architecture.md`](docs/architecture.md), alongside four Architecture Decision Records in [`docs/adr/`](docs/adr/).
+Full C4 diagrams, state machine, failure modes, and capacity notes live in [`docs/architecture.md`](docs/architecture.md), alongside five Architecture Decision Records in [`docs/adr/`](docs/adr/).
 
 ## What It Demonstrates
 
@@ -29,7 +31,7 @@ Full C4 diagrams, state machine, failure modes, and capacity notes live in [`doc
 - **Idempotency:** Optional `Idempotency-Key` header on `POST /api/v1/shipments` backed by a durable DB table; identical retries replay the original response with `X-Idempotent-Replay: true`, while modified payloads fail with `409 Conflict`.
 - **Auditability & Privacy:** Append-only `shipment_events` log for every change, plus a public non-PII tracking endpoint that strips recipient name and phone.
 - **Observability & Fail-Fast Config:** Structured JSON logs with `X-Request-ID`, security response headers, liveness/readiness probes, and startup validation refusing default secrets or SQLite in `staging`/`production`.
-- **Pluggable AI Readiness:** `DispatchAdvisor` Protocol with a deterministic `rule-based-v1` SLA triage classifier (`GET /api/v1/assistant/triage/{shipment_id}`) ready to be swapped for an LLM + `pgvector` RAG adapter in the next roadmap phase.
+- **Dispatch Assistant:** Answers dispatcher questions from the operating procedures in [`docs/knowledge_base/`](docs/knowledge_base/) and live shipment data, cites every source, and declines when nothing relevant is found. Retrieval combines BM25 with n-gram similarity. There is no LLM in this version; the `Embedder` and `LLMProvider` protocols are where one plugs in ([ADR 0005](docs/adr/0005-hybrid-rag-and-grounded-evals.md)).
 - **Migrations, Docker, CI & IaC Starter:** Alembic migrations tested round-trip (`upgrade -> downgrade -> upgrade`) against PostgreSQL 16 in GitHub Actions, multi-stage non-root `Dockerfile`, `docker-compose.yml`, and a starter AWS Terraform blueprint in [`infra/terraform/`](infra/terraform/).
 
 ## API Surface
@@ -52,6 +54,44 @@ Interactive OpenAPI docs are served at `/docs` and `/redoc` when running locally
 | `GET /api/v1/tracking/{tracking_number}` | Public | Non-PII milestone timeline |
 | `GET /api/v1/analytics/summary` | `dispatcher`, `admin` | Status counts, on-time SLA rate, active workload |
 | `GET /api/v1/assistant/triage/{id}` | `dispatcher`, `admin` | SLA risk score & recommended action (`rule-based-v1`) |
+| `POST /api/v1/assistant/ask` | `dispatcher`, `admin` | Answer with citations and tool results (JSON) |
+| `POST /api/v1/assistant/ask/stream` | `dispatcher`, `admin` | The same answer as Server-Sent Events |
+
+### Asking the assistant
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/assistant/ask/stream \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "What happens after two consecutive failed delivery attempts?"}'
+```
+
+```text
+event: citation
+data: {"citation": "failed_delivery_sop#required-steps", "title": "Standard Operating Procedure: Failed Delivery Handling", "section": "Required Steps", "score": 0.7113}
+
+event: token
+data: {"text": "1."}
+
+...
+
+event: done
+data: {"engine": "grounded-rag-v1", "abstained": false}
+```
+
+The answer is composed in full before it is streamed. The event format is the contract clients can build on now, and it stays the same when an LLM provider produces the tokens.
+
+### How the assistant is checked
+
+`python -m scripts.eval_assistant` runs a small fixed set of questions and fails if any check falls below 100%.
+
+| Check | Questions | Result |
+| --- | --- | --- |
+| The right procedure is in the top 3 results | 6 | 6 of 6 |
+| The answer cites a source | 6 | 6 of 6 |
+| Unrelated questions are declined | 2 | 2 of 2 |
+
+This is a regression check over four short documents, not a benchmark. It does not score whether the wording fully answers the question: excerpts are cut at 320 characters, so a long procedure can be cited correctly but quoted only in part.
 
 ## Quick Start
 
@@ -90,7 +130,8 @@ GitHub Actions runs `ruff check`, `ruff format --check`, and `pytest` across **P
 | Phase | Deliverable | Status |
 | --- | --- | --- |
 | 1 | Core dispatch API, auth rotation, state machine, idempotency, Alembic, CI | Complete |
-| 2 | AI dispatch assistant (`pgvector` RAG + tool calling + streaming behind `DispatchAdvisor`) | Planned |
+| 2a | Dispatch assistant: hybrid search, citations, shipment tools, event stream, eval script | Complete |
+| 2b | LLM provider and `pgvector` embeddings behind the existing protocols, with answer-quality evals | Next |
 | 3 | Expanded system design pack (load profile, Redis rate limiter, event bus ADR) | Planned |
 | 4 | Live AWS deployment (Terraform RDS/ECS/CloudWatch + cost & runbook) | Planned |
 | 5 | Offline-first Flutter mobile client consuming this API + OWASP MASVS checklist | Planned |
