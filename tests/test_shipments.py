@@ -1,0 +1,98 @@
+"""End-to-end shipment workflow, RBAC, and audit trail tests."""
+
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+
+from app.db.models import UserRole
+from tests.conftest import auth_headers, create_user
+
+
+def _sample_shipment() -> dict:
+    return {
+        "origin_city": "Addis Ababa",
+        "destination_city": "Adama",
+        "recipient_name": "Dawit Bekele",
+        "recipient_phone": "+251911000111",
+        "package_weight_kg": 4.5,
+        "declared_value_usd": 120.0,
+        "priority": "express",
+        "notes": "Fragile electronics box",
+    }
+
+
+def test_full_shipment_lifecycle_and_audit_log(client: TestClient, db_session: Session) -> None:
+    create_user(db_session, email="cust@ex.com", full_name="Cust", role=UserRole.CUSTOMER)
+    create_user(db_session, email="disp@ex.com", full_name="Disp", role=UserRole.DISPATCHER)
+    courier = create_user(db_session, email="cour@ex.com", full_name="Cour", role=UserRole.COURIER)
+
+    cust_h = auth_headers(client, "cust@ex.com")
+    disp_h = auth_headers(client, "disp@ex.com")
+    cour_h = auth_headers(client, "cour@ex.com")
+
+    created = client.post("/api/v1/shipments", json=_sample_shipment(), headers=cust_h)
+    assert created.status_code == 201, created.text
+    shipment_id = created.json()["id"]
+
+    # Courier cannot assign or access unassigned shipment.
+    assert (
+        client.post(
+            f"/api/v1/shipments/{shipment_id}/assign",
+            json={"courier_id": courier.id},
+            headers=cour_h,
+        ).status_code
+        == 403
+    )
+    assert client.get(f"/api/v1/shipments/{shipment_id}", headers=cour_h).status_code == 403
+
+    assigned = client.post(
+        f"/api/v1/shipments/{shipment_id}/assign",
+        json={"courier_id": courier.id},
+        headers=disp_h,
+    )
+    assert assigned.status_code == 200
+    assert assigned.json()["status"] == "assigned"
+
+    # Invalid jump straight from assigned -> delivered is rejected.
+    bad_jump = client.post(
+        f"/api/v1/shipments/{shipment_id}/transitions",
+        json={"status": "delivered"},
+        headers=cour_h,
+    )
+    assert bad_jump.status_code == 409
+    assert bad_jump.json()["error"]["code"] == "INVALID_TRANSITION"
+
+    for next_status, hub in (
+        ("picked_up", "Addis Ababa"),
+        ("in_transit", "Modjo"),
+        ("failed_delivery", "Adama"),
+        ("in_transit", "Adama"),
+        ("delivered", "Adama"),
+    ):
+        res = client.post(
+            f"/api/v1/shipments/{shipment_id}/transitions",
+            json={"status": next_status, "hub_city": hub},
+            headers=cour_h,
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == next_status
+
+    detail = client.get(f"/api/v1/shipments/{shipment_id}", headers=cust_h)
+    assert detail.status_code == 200
+    assert detail.json()["delivered_at"] is not None
+    assert len(detail.json()["events"]) == 7  # created + assigned + 5 transitions
+
+
+def test_customer_cannot_view_other_customers_shipment(
+    client: TestClient,
+    db_session: Session,
+) -> None:
+    create_user(db_session, email="a@ex.com", full_name="A", role=UserRole.CUSTOMER)
+    create_user(db_session, email="b@ex.com", full_name="B", role=UserRole.CUSTOMER)
+    h_a = auth_headers(client, "a@ex.com")
+    h_b = auth_headers(client, "b@ex.com")
+
+    created = client.post("/api/v1/shipments", json=_sample_shipment(), headers=h_a)
+    shipment_id = created.json()["id"]
+
+    assert client.get(f"/api/v1/shipments/{shipment_id}", headers=h_b).status_code == 403
+    assert client.get("/api/v1/shipments", headers=h_b).json()["total"] == 0
