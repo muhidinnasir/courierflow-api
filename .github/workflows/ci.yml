@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: Lint & Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,postgres]"
+
+      - name: Lint and format check
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Run Pytest suite (SQLite)
+        env:
+          APP_ENV: test
+          JWT_SECRET_KEY: ci-only-secret-key-not-used-in-production-32bytes
+        run: pytest -v
+
+  postgres-migrations-and-tests:
+    name: Migrations & Tests (PostgreSQL 16)
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: courierflow_test
+          POSTGRES_USER: courierflow
+          POSTGRES_PASSWORD: ci-test-password
+        options: >-
+          --health-cmd "pg_isready -U courierflow -d courierflow_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+
+    env:
+      APP_ENV: test
+      DATABASE_URL: postgresql+psycopg://courierflow:ci-test-password@localhost:5432/courierflow_test
+      JWT_SECRET_KEY: ci-only-secret-key-not-used-in-production-32bytes
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,postgres]"
+
+      - name: Verify Alembic migration round-trip on PostgreSQL 16
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+
+      - name: Run Pytest suite against PostgreSQL 16
+        run: pytest -v
