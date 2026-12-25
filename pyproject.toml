@@ -1,6 +1,6 @@
 [project]
 name = "courierflow-api"
-version = "0.1.0"
+version = "0.2.0"
 description = "Clean-room courier and shipment dispatch backend built with FastAPI, SQLAlchemy 2, Alembic, PostgreSQL, and JWT refresh-token rotation."
 readme = "README.md"
 license = { text = "MIT" }

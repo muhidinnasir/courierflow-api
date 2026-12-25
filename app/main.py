@@ -21,7 +21,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=active_settings.app_name,
-        version="0.1.0",
+        version="0.2.0",
         description=(
             "Courier and shipment dispatch API with RBAC, explicit lifecycle state machine, "
             "idempotent shipment creation, refresh-token rotation with reuse detection, "
