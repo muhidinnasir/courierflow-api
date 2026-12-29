@@ -22,7 +22,7 @@ flowchart LR
     Assistant --> Advisor
 ```
 
-Full C4 diagrams, state machine, failure modes, and capacity notes live in [`docs/architecture.md`](docs/architecture.md), alongside five Architecture Decision Records in [`docs/adr/`](docs/adr/).
+Full C4 diagrams, state machine, failure modes, and capacity notes live in [`docs/architecture.md`](docs/architecture.md), alongside six Architecture Decision Records in [`docs/adr/`](docs/adr/) and the operational runbook in [`docs/runbook.md`](docs/runbook.md).
 
 ## What It Demonstrates
 
@@ -30,9 +30,10 @@ Full C4 diagrams, state machine, failure modes, and capacity notes live in [`doc
 - **Domain Integrity:** Explicit shipment lifecycle state machine (`created -> assigned -> picked_up -> in_transit -> failed_delivery / delivered / cancelled`) with role-gated transitions and `409 Conflict` responses on invalid moves.
 - **Idempotency:** Optional `Idempotency-Key` header on `POST /api/v1/shipments` backed by a durable DB table; identical retries replay the original response with `X-Idempotent-Replay: true`, while modified payloads fail with `409 Conflict`.
 - **Auditability & Privacy:** Append-only `shipment_events` log for every change, plus a public non-PII tracking endpoint that strips recipient name and phone.
-- **Observability & Fail-Fast Config:** Structured JSON logs with `X-Request-ID`, security response headers, liveness/readiness probes, and startup validation refusing default secrets or SQLite in `staging`/`production`.
-- **Dispatch Assistant:** Answers dispatcher questions from the operating procedures in [`docs/knowledge_base/`](docs/knowledge_base/) and live shipment data, cites every source, and declines when nothing relevant is found. Retrieval combines BM25 with n-gram similarity. There is no LLM in this version; the `Embedder` and `LLMProvider` protocols are where one plugs in ([ADR 0005](docs/adr/0005-hybrid-rag-and-grounded-evals.md)).
-- **Migrations, Docker, CI & IaC Starter:** Alembic migrations tested round-trip (`upgrade -> downgrade -> upgrade`) against PostgreSQL 16 in GitHub Actions, multi-stage non-root `Dockerfile`, `docker-compose.yml`, and a starter AWS Terraform blueprint in [`infra/terraform/`](infra/terraform/).
+- **Observability & Fail-Fast Config:** Structured JSON logs with `X-Request-ID`, Prometheus `/metrics` endpoint (HTTP counters, duration sums, cache hits/misses, outbox backlog gauge), security response headers, liveness/readiness probes, and startup validation refusing default secrets or SQLite in `staging`/`production`.
+- **Reliability & Scale Readiness:** Transactional outbox (`outbox_events` + idempotent `scripts/process_outbox.py` relay worker), TTL tracking cache (`X-Cache: HIT|MISS`) invalidated on assignment/transition, sliding-window rate limiting (`429` + `retry_after_seconds`) on `/auth/*` and `/tracking/*`, plus `loadtest/k6-tracking.js` and `scripts/benchmark_local.py` ([ADR 0006](docs/adr/0006-transactional-outbox-cache-and-rate-limiting.md)).
+- **Dispatch Assistant:** Answers dispatcher questions from [`docs/knowledge_base/`](docs/knowledge_base/) and live shipment tools, cites every source, and declines when nothing relevant is found. Uses relevant-line selection (fixing the v0.2.0 320-character truncation) and ships an optional `OpenAICompatibleProvider` adapter behind `LLMProvider` ([ADR 0005](docs/adr/0005-hybrid-rag-and-grounded-evals.md)).
+- **Migrations, Docker, CI & IaC Blueprint:** Alembic migrations tested round-trip (`upgrade -> downgrade -> upgrade`) against PostgreSQL 16, multi-stage non-root `Dockerfile` verified in CI, `docker-compose.yml`, and AWS Terraform blueprint (`infra/terraform/`) validated with `terraform fmt -check` and `terraform validate` in GitHub Actions.
 
 ## API Surface
 
@@ -55,6 +56,7 @@ Interactive OpenAPI docs are served at `/docs` and `/redoc` when running locally
 | `GET /api/v1/analytics/summary` | `dispatcher`, `admin` | Status counts, on-time SLA rate, active workload |
 | `GET /api/v1/assistant/triage/{id}` | `dispatcher`, `admin` | SLA risk score & recommended action (`rule-based-v1`) |
 | `POST /api/v1/assistant/ask` | `dispatcher`, `admin` | Answer with citations and tool results (JSON) |
+| `GET /metrics` | Public | Prometheus-format HTTP, cache, and outbox metrics |
 | `POST /api/v1/assistant/ask/stream` | `dispatcher`, `admin` | The same answer as Server-Sent Events |
 
 ### Asking the assistant
@@ -89,9 +91,10 @@ The answer is composed in full before it is streamed. The event format is the co
 | --- | --- | --- |
 | The right procedure is in the top 3 results | 6 | 6 of 6 |
 | The answer cites a source | 6 | 6 of 6 |
+| Required key policy facts remain in the answer | 6 | 6 of 6 |
 | Unrelated questions are declined | 2 | 2 of 2 |
 
-This is a regression check over four short documents, not a benchmark. It does not score whether the wording fully answers the question: excerpts are cut at 320 characters, so a long procedure can be cited correctly but quoted only in part.
+This is a regression check over four short documents, not a broad LLM benchmark. Connect an external model via `LLM_PROVIDER=openai_compatible` (`LLM_API_BASE_URL`, `LLM_MODEL`, optional `LLM_API_KEY`) to synthesize free-form responses.
 
 ## Quick Start
 
@@ -129,12 +132,11 @@ GitHub Actions runs `ruff check`, `ruff format --check`, and `pytest` across **P
 
 | Phase | Deliverable | Status |
 | --- | --- | --- |
-| 1 | Core dispatch API, auth rotation, state machine, idempotency, Alembic, CI | Complete |
-| 2a | Dispatch assistant: hybrid search, citations, shipment tools, event stream, eval script | Complete |
-| 2b | LLM provider and `pgvector` embeddings behind the existing protocols, with answer-quality evals | Next |
-| 3 | Expanded system design pack (load profile, Redis rate limiter, event bus ADR) | Planned |
-| 4 | Live AWS deployment (Terraform RDS/ECS/CloudWatch + cost & runbook) | Planned |
-| 5 | Offline-first Flutter mobile client consuming this API + OWASP MASVS checklist | Planned |
+| 1 | Core dispatch API, auth rotation, state machine, idempotency, Alembic, CI | Complete (`v0.1.0`) |
+| 2 | Dispatch assistant: hybrid search, citations, tools, SSE, fact-checked evals, optional LLM adapter | Complete (`v0.2.0` / `v1.0.0`) |
+| 3 | Transactional outbox, tracking TTL cache, rate limiting, Prometheus `/metrics`, k6 + local profiler | Complete (`v1.0.0`) |
+| 4 | Docker build check, validated AWS Terraform blueprint (ECR/ECS/Secrets/CloudWatch/Budgets), runbook | Complete (`v1.0.0` — ready to apply) |
+| 5 | Offline-first Flutter client (`courierflow-mobile`) + Next.js ops console (`courierflow-web`) | Next |
 
 ## License
 

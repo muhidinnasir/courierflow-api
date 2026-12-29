@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.0.0
+
+### Added
+
+- Transactional outbox (`outbox_events` table, migration `0002_outbox_events`) written atomically for `shipment.created`, `shipment.assigned`, and `shipment.transitioned`, with an idempotent relay worker at `scripts/process_outbox.py`
+- TTL tracking cache (`app/core/cache.py`, `X-Cache: HIT|MISS`) invalidated automatically on courier assignment and status transitions
+- Sliding-window rate limiter (`app/core/rate_limit.py`) on `/api/v1/auth/register`, `/api/v1/auth/login`, and `/api/v1/tracking/{tracking_number}` returning `429` with `retry_after_seconds`
+- Prometheus-compatible `/metrics` endpoint exposing HTTP counters, duration sums, cache hits/misses, and the `courierflow_outbox_pending_events` gauge
+- Optional `OpenAICompatibleProvider` adapter behind `LLMProvider` (activated via `LLM_PROVIDER=openai_compatible`)
+- Fact-coverage assertions in `scripts/eval_assistant.py`
+- Local in-process profiler (`scripts/benchmark_local.py`), `loadtest/k6-tracking.js`, and operations runbook (`docs/runbook.md`)
+- Expanded AWS Terraform blueprint (`infra/terraform/` — ECR, ECS cluster, Secrets Manager placeholder, CloudWatch CPU alarm, AWS Budgets monthly alert)
+- CI jobs for `docker build` and `terraform fmt -check` / `terraform validate`, plus RAG eval gating
+- ADR 0006 on outbox events, caching, and rate limiting
+
+### Fixed
+
+- Removed the 320-character excerpt truncation in `LocalGroundedProvider` by selecting relevant lines within a 1,200-character budget so long procedures keep their answer facts intact
+- `create_app(settings)` now overrides `Depends(get_settings)` when custom settings are passed explicitly
+
 ## 0.2.0
 
 ### Added

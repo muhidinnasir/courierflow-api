@@ -83,6 +83,13 @@ stateDiagram-v2
 | Out-of-order status update from client | Explicit state machine rejects invalid transitions with `409` | Conditional update on `version` column under high write contention |
 | Database unreachable during deploy | `/health/ready` returns `503` while `/health/live` stays `200` | Alerting via CloudWatch alarms (Month 4) |
 
+## Local In-Process Benchmark (`scripts/benchmark_local.py`)
+
+Measured on 2026-12-29 across 200 warm cached `GET /api/v1/tracking/{tracking_number}` requests (in-process `TestClient`, SQLite + in-memory TTL cache — excludes real network RTT and TLS):
+- **Mean:** `1.27 ms` · **p50:** `1.24 ms` · **p95:** `1.40 ms` · **p99:** `1.50 ms`
+
+For live HTTP load testing against Docker Compose or staging, run `loadtest/k6-tracking.js` with `k6`.
+
 ## Capacity Notes (Back-of-the-Envelope Targets)
 
 Designed for a small-to-medium regional courier operation before splitting services:
