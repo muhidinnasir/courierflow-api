@@ -38,6 +38,9 @@ jobs:
           ruff check .
           ruff format --check .
 
+      - name: Run RAG evaluation harness
+        run: python -m scripts.eval_assistant
+
       - name: Run Pytest suite (SQLite)
         env:
           APP_ENV: test
@@ -91,3 +94,39 @@ jobs:
 
       - name: Run Pytest suite against PostgreSQL 16
         run: pytest -v
+
+  docker-build:
+    name: Docker Build Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build production container image
+        run: docker build -t courierflow-api:ci .
+
+  terraform-validate:
+    name: Terraform Validate
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check formatting
+        run: terraform fmt -check
+
+      - name: Initialize without backend
+        run: terraform init -backend=false
+
+      - name: Validate configuration
+        run: terraform validate

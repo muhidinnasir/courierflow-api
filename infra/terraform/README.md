@@ -1,9 +1,11 @@
-# Terraform AWS Starter (`infra/terraform`)
+# Terraform AWS Blueprint (`infra/terraform`)
 
-This directory contains the starter Infrastructure-as-Code blueprint for deploying `courierflow-api` on AWS in **Month 4** of the engineering roadmap:
+Infrastructure-as-Code blueprint for deploying `courierflow-api` on AWS:
 
-- Private **ECR** repository with image scanning on push and immutable tags
-- **CloudWatch Log Group** with 30-day retention
-- **IAM execution role** scoped for ECS Fargate task startup
+- Private **ECR** repository with immutable tags & image scanning on push
+- **ECS Fargate cluster** with Container Insights & IAM execution role
+- **Secrets Manager** placeholder for `JWT_SECRET_KEY` (value populated out-of-band)
+- **CloudWatch Log Group** (30-day retention) & CPU utilization alarm
+- **AWS Budgets** monthly cost alert (80% threshold)
 
-> **Status:** Starter blueprint only (not yet applied to a live AWS account). VPC/subnet networking, RDS PostgreSQL 16, ALB, and Secrets Manager wiring will be added during the Month 4 AWS deployment milestone.
+> **Status:** Validated statically in GitHub Actions (`terraform fmt -check` + `terraform validate`). Not yet applied to a live AWS account — see [`docs/runbook.md`](../../docs/runbook.md) for deployment steps and estimated monthly cost.
