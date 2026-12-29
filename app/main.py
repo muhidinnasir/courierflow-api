@@ -7,9 +7,11 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.v1 import health, metrics
 from app.api.v1.router import api_v1_router
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.core.metrics import get_metrics
 from app.core.middleware import register_exception_handlers
 
 logger = logging.getLogger("courierflow.access")
@@ -21,11 +23,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         title=active_settings.app_name,
-        version="0.2.0",
+        version="1.0.0",
         description=(
             "Courier and shipment dispatch API with RBAC, explicit lifecycle state machine, "
             "idempotent shipment creation, refresh-token rotation with reuse detection, "
-            "append-only audit events, and a pluggable dispatch triage advisor."
+            "transactional outbox events, tracking TTL cache, rate limiting, Prometheus metrics, "
+            "and a pluggable RAG dispatch assistant."
         ),
         docs_url="/docs",
         redoc_url="/redoc",
@@ -52,6 +55,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "no-referrer"
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", request.url.path)
+        get_metrics().record_request(
+            request.method,
+            route_path,
+            response.status_code,
+            latency_ms,
+        )
         logger.info(
             "request_completed",
             extra={
@@ -65,11 +76,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     register_exception_handlers(app)
+    if settings is not None:
+        app.dependency_overrides[get_settings] = lambda: active_settings
     app.include_router(api_v1_router, prefix=active_settings.api_v1_prefix)
-    # Expose probes at root paths as well for container orchestrators.
-    from app.api.v1 import health
-
+    # Expose probes and metrics at root paths for container orchestrators/scrapers.
     app.include_router(health.router)
+    app.include_router(metrics.router)
     return app
 
 
