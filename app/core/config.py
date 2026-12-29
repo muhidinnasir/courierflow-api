@@ -40,6 +40,18 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000,http://localhost:8080"
 
+    # Caching & rate limiting (Redis when REDIS_URL is set, in-memory fallback locally)
+    tracking_cache_ttl_seconds: int = 30
+    rate_limit_enabled: bool = True
+    rate_limit_auth_per_minute: int = 30
+    rate_limit_tracking_per_minute: int = 120
+
+    # Optional external LLM adapter (defaults to deterministic grounded local synthesizer)
+    llm_provider: Literal["local", "openai_compatible"] = "local"
+    llm_api_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+
     @field_validator("access_token_expire_minutes")
     @classmethod
     def validate_access_ttl(cls, value: int) -> int:

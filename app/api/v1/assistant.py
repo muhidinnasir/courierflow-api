@@ -5,8 +5,14 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
+from app.core.config import Settings, get_settings
 from app.db.models import User, UserRole
 from app.db.session import get_db
+from app.domain.ai_provider import (
+    LLMProvider,
+    LocalGroundedProvider,
+    OpenAICompatibleProvider,
+)
 from app.domain.dispatch_advisor import DispatchAdvisor, RuleBasedDispatchAdvisor
 from app.schemas.shipment import (
     AssistantAskRequest,
@@ -23,6 +29,20 @@ router = APIRouter(prefix="/assistant", tags=["Dispatch Assistant"])
 
 def get_dispatch_advisor() -> DispatchAdvisor:
     return RuleBasedDispatchAdvisor()
+
+
+def get_llm_provider(settings: Settings = Depends(get_settings)) -> LLMProvider:
+    if (
+        settings.llm_provider == "openai_compatible"
+        and settings.llm_api_base_url
+        and settings.llm_model
+    ):
+        return OpenAICompatibleProvider(
+            base_url=settings.llm_api_base_url,
+            model=settings.llm_model,
+            api_key=settings.llm_api_key,
+        )
+    return LocalGroundedProvider()
 
 
 @router.get("/triage/{shipment_id}", response_model=TriageResponse)
@@ -50,12 +70,14 @@ def ask_assistant(
     _current_user: User = Depends(require_roles(UserRole.DISPATCHER, UserRole.ADMIN)),
     db: Session = Depends(get_db),
     advisor: DispatchAdvisor = Depends(get_dispatch_advisor),
+    provider: LLMProvider = Depends(get_llm_provider),
 ) -> AssistantAskResponse:
     result = ask_dispatch_assistant(
         db,
         question=payload.question,
         shipment_id=payload.shipment_id,
         top_k=payload.top_k,
+        provider=provider,
         advisor=advisor,
     )
     return AssistantAskResponse(
@@ -84,12 +106,14 @@ def ask_assistant_stream(
     _current_user: User = Depends(require_roles(UserRole.DISPATCHER, UserRole.ADMIN)),
     db: Session = Depends(get_db),
     advisor: DispatchAdvisor = Depends(get_dispatch_advisor),
+    provider: LLMProvider = Depends(get_llm_provider),
 ) -> StreamingResponse:
     result = ask_dispatch_assistant(
         db,
         question=payload.question,
         shipment_id=payload.shipment_id,
         top_k=payload.top_k,
+        provider=provider,
         advisor=advisor,
     )
     return StreamingResponse(
