@@ -1,5 +1,6 @@
 """Shipment lifecycle, audit trail, tracking, and analytics business logic."""
 
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -7,8 +8,9 @@ from fastapi import status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.cache import get_tracking_cache, tracking_cache_key
 from app.core.middleware import AppError
-from app.db.models import Shipment, ShipmentEvent, ShipmentStatus, User, UserRole
+from app.db.models import OutboxEvent, Shipment, ShipmentEvent, ShipmentStatus, User, UserRole
 from app.domain.dispatch_advisor import ShipmentSnapshot
 from app.domain.state_machine import (
     allowed_next_statuses,
@@ -108,6 +110,21 @@ def create_shipment(
             note="Shipment registered.",
         )
     )
+    db.add(
+        OutboxEvent(
+            aggregate_type="shipment",
+            aggregate_id=shipment.id,
+            event_type="shipment.created",
+            payload_json=json.dumps(
+                {
+                    "shipment_id": shipment.id,
+                    "tracking_number": shipment.tracking_number,
+                    "status": shipment.status.value,
+                    "priority": shipment.priority,
+                }
+            ),
+        )
+    )
     db.flush()
     return get_shipment_with_events(db, shipment.id)
 
@@ -186,7 +203,23 @@ def assign_courier(
             note=payload.note or f"Assigned to courier {courier.full_name}.",
         )
     )
+    db.add(
+        OutboxEvent(
+            aggregate_type="shipment",
+            aggregate_id=shipment.id,
+            event_type="shipment.assigned",
+            payload_json=json.dumps(
+                {
+                    "shipment_id": shipment.id,
+                    "tracking_number": shipment.tracking_number,
+                    "courier_id": courier.id,
+                    "status": shipment.status.value,
+                }
+            ),
+        )
+    )
     db.commit()
+    get_tracking_cache().delete(tracking_cache_key(shipment.tracking_number))
     return get_shipment_with_events(db, shipment.id)
 
 
@@ -247,7 +280,24 @@ def transition_shipment(
             note=payload.note.strip() if payload.note else None,
         )
     )
+    db.add(
+        OutboxEvent(
+            aggregate_type="shipment",
+            aggregate_id=shipment.id,
+            event_type="shipment.transitioned",
+            payload_json=json.dumps(
+                {
+                    "shipment_id": shipment.id,
+                    "tracking_number": shipment.tracking_number,
+                    "previous_status": previous.value,
+                    "new_status": payload.status.value,
+                    "hub_city": payload.hub_city.strip() if payload.hub_city else None,
+                }
+            ),
+        )
+    )
     db.commit()
+    get_tracking_cache().delete(tracking_cache_key(shipment.tracking_number))
     return get_shipment_with_events(db, shipment.id)
 
 
