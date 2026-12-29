@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.cache import get_tracking_cache
 from app.core.config import Settings, get_settings
+from app.core.metrics import get_metrics
+from app.core.rate_limit import get_rate_limiter
 from app.core.security import hash_password
 from app.db.base import Base
 from app.db.models import User, UserRole
@@ -54,6 +57,9 @@ def db_session(test_settings: Settings) -> Generator[Session, None, None]:
 
 @pytest.fixture()
 def client(test_settings: Settings, db_session: Session) -> Generator[TestClient, None, None]:
+    get_tracking_cache().clear()
+    get_rate_limiter().reset()
+    get_metrics().reset()
     app = create_app(test_settings)
 
     def override_get_db() -> Generator[Session, None, None]:
