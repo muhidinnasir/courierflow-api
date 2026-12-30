@@ -47,6 +47,7 @@ Interactive OpenAPI docs are served at `/docs` and `/redoc` when running locally
 | `POST /api/v1/auth/refresh` | Public (refresh token) | Rotate refresh token; revoke family on reuse |
 | `POST /api/v1/auth/logout` | Public (refresh token) | Revoke refresh token |
 | `GET /api/v1/auth/me` | Authenticated | Return current user profile |
+| `GET /api/v1/couriers` | `dispatcher`, `admin` | Paginated courier list, for choosing who to assign |
 | `POST /api/v1/shipments` | `customer`, `dispatcher`, `admin` | Register shipment (supports `Idempotency-Key`) |
 | `GET /api/v1/shipments` | Authenticated (scoped by role) | Paginated shipment listing with `?status=` filter |
 | `GET /api/v1/shipments/{id}` | Owner, assigned courier, `dispatcher`, `admin` | Shipment details + append-only event history |

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `GET /api/v1/couriers` lists couriers for dispatchers and admins, so a client can offer a choice when assigning
+
 ### Fixed
 
 - Seeded demo accounts can sign in. They now use `@courierflow.example`; login rejects the old `@courierflow.local` addresses as a reserved domain. Run `python -m scripts.seed` again to add them to an existing database
