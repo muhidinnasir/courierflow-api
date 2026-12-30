@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Seeded demo accounts can sign in. They now use `@courierflow.example`; login rejects the old `@courierflow.local` addresses as a reserved domain. Run `python -m scripts.seed` again to add them to an existing database
+
 ## 1.0.0
 
 ### Added

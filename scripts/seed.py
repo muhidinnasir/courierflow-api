@@ -22,11 +22,12 @@ def main() -> None:
         print("Refusing to run seed script in production.", file=sys.stderr)
         sys.exit(1)
 
+    # `.example` is reserved for documentation, and unlike `.local` the login accepts it.
     seed_accounts = [
-        ("admin@courierflow.local", "Demo Admin", UserRole.ADMIN),
-        ("dispatcher@courierflow.local", "Demo Dispatcher", UserRole.DISPATCHER),
-        ("courier@courierflow.local", "Demo Courier", UserRole.COURIER),
-        ("customer@courierflow.local", "Demo Customer", UserRole.CUSTOMER),
+        ("admin@courierflow.example", "Demo Admin", UserRole.ADMIN),
+        ("dispatcher@courierflow.example", "Demo Dispatcher", UserRole.DISPATCHER),
+        ("courier@courierflow.example", "Demo Courier", UserRole.COURIER),
+        ("customer@courierflow.example", "Demo Customer", UserRole.CUSTOMER),
     ]
     configured_password = os.environ.get("SEED_DEFAULT_PASSWORD")
 
