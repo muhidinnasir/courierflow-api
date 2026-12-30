@@ -1,5 +1,7 @@
 """End-to-end shipment workflow, RBAC, and audit trail tests."""
 
+from datetime import datetime, timedelta
+
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
@@ -118,3 +120,25 @@ def test_assign_and_transition_return_the_event_they_record(
         "picked_up",
     ]
     assert picked_up.json() == client.get(url, headers=headers).json()
+
+
+def test_timestamps_read_back_from_the_database_are_utc(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user(db_session, email="cust@ex.com", full_name="Cust", role=UserRole.CUSTOMER)
+    headers = auth_headers(client, "cust@ex.com")
+    created = client.post("/api/v1/shipments", json=_sample_shipment(), headers=headers).json()
+    db_session.expire_all()
+
+    shipment = client.get(f"/api/v1/shipments/{created['id']}", headers=headers).json()
+    tracking = client.get(f"/api/v1/tracking/{created['tracking_number']}").json()
+
+    for value in (
+        shipment["created_at"],
+        shipment["updated_at"],
+        shipment["sla_due_at"],
+        shipment["events"][0]["created_at"],
+        tracking["milestones"][0]["occurred_at"],
+    ):
+        assert datetime.fromisoformat(value).utcoffset() == timedelta(0), value
+    assert shipment["sla_due_at"] == created["sla_due_at"]
