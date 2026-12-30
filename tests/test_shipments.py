@@ -142,3 +142,19 @@ def test_timestamps_read_back_from_the_database_are_utc(
     ):
         assert datetime.fromisoformat(value).utcoffset() == timedelta(0), value
     assert shipment["sla_due_at"] == created["sla_due_at"]
+
+
+def test_transition_cannot_mark_a_shipment_assigned_without_a_courier(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user(db_session, email="disp@ex.com", full_name="Disp", role=UserRole.DISPATCHER)
+    headers = auth_headers(client, "disp@ex.com")
+    created = client.post("/api/v1/shipments", json=_sample_shipment(), headers=headers)
+    url = f"/api/v1/shipments/{created.json()['id']}"
+
+    response = client.post(f"{url}/transitions", json={"status": "assigned"}, headers=headers)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "COURIER_REQUIRED"
+    shipment = client.get(url, headers=headers).json()
+    assert (shipment["status"], shipment["version"]) == ("created", 1)

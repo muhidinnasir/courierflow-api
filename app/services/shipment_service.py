@@ -268,6 +268,12 @@ def transition_shipment(
             status_code=status.HTTP_409_CONFLICT,
             details={"allowed": [s.value for s in allowed_next_statuses(shipment.status)]},
         )
+    if payload.status == ShipmentStatus.ASSIGNED:
+        raise AppError(
+            code="COURIER_REQUIRED",
+            message="Use the assign endpoint, which takes the courier, to assign this shipment.",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        )
 
     previous = shipment.status
     shipment.status = payload.status

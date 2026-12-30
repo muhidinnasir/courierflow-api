@@ -51,7 +51,7 @@ Interactive OpenAPI docs are served at `/docs` and `/redoc` when running locally
 | `GET /api/v1/shipments` | Authenticated (scoped by role) | Paginated shipment listing with `?status=` filter |
 | `GET /api/v1/shipments/{id}` | Owner, assigned courier, `dispatcher`, `admin` | Shipment details + append-only event history |
 | `POST /api/v1/shipments/{id}/assign` | `dispatcher`, `admin` | Assign courier and move `created -> assigned` |
-| `POST /api/v1/shipments/{id}/transitions` | Role-gated | Apply validated state transition |
+| `POST /api/v1/shipments/{id}/transitions` | Role-gated | Apply validated state transition (`assigned` only through `/assign`) |
 | `GET /api/v1/tracking/{tracking_number}` | Public | Non-PII milestone timeline |
 | `GET /api/v1/analytics/summary` | `dispatcher`, `admin` | Status counts, on-time SLA rate, active workload |
 | `GET /api/v1/assistant/triage/{id}` | `dispatcher`, `admin` | SLA risk score & recommended action (`rule-based-v1`) |

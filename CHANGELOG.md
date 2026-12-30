@@ -7,6 +7,7 @@
 - Seeded demo accounts can sign in. They now use `@courierflow.example`; login rejects the old `@courierflow.local` addresses as a reserved domain. Run `python -m scripts.seed` again to add them to an existing database
 - `/assign` and `/transitions` include the event they just recorded in their response
 - Timestamps in responses always carry a UTC offset. On SQLite, those read back from the database had none
+- `/transitions` no longer marks a shipment `assigned` without a courier. It returns `422 COURIER_REQUIRED`; use `/assign`
 
 ## 1.0.0
 
