@@ -42,8 +42,13 @@ def _sla_deadline(priority: str, now: datetime) -> datetime:
 
 
 def get_shipment_with_events(db: Session, shipment_id: str) -> Shipment:
+    # Without populate_existing, a shipment this session has already loaded keeps its old event
+    # list, and the event just recorded is missing. Flush pending changes before calling this.
     shipment = db.scalar(
-        select(Shipment).options(selectinload(Shipment.events)).where(Shipment.id == shipment_id)
+        select(Shipment)
+        .options(selectinload(Shipment.events))
+        .where(Shipment.id == shipment_id)
+        .execution_options(populate_existing=True)
     )
     if shipment is None:
         raise AppError(

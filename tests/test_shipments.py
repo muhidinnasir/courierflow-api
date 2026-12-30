@@ -96,3 +96,25 @@ def test_customer_cannot_view_other_customers_shipment(
 
     assert client.get(f"/api/v1/shipments/{shipment_id}", headers=h_b).status_code == 403
     assert client.get("/api/v1/shipments", headers=h_b).json()["total"] == 0
+
+
+def test_assign_and_transition_return_the_event_they_record(
+    client: TestClient, db_session: Session
+) -> None:
+    create_user(db_session, email="disp@ex.com", full_name="Disp", role=UserRole.DISPATCHER)
+    courier = create_user(db_session, email="cour@ex.com", full_name="Cour", role=UserRole.COURIER)
+    headers = auth_headers(client, "disp@ex.com")
+    created = client.post("/api/v1/shipments", json=_sample_shipment(), headers=headers)
+    url = f"/api/v1/shipments/{created.json()['id']}"
+
+    assigned = client.post(f"{url}/assign", json={"courier_id": courier.id}, headers=headers)
+    assert [e["new_status"] for e in assigned.json()["events"]] == ["created", "assigned"]
+    assert assigned.json() == client.get(url, headers=headers).json()
+
+    picked_up = client.post(f"{url}/transitions", json={"status": "picked_up"}, headers=headers)
+    assert [e["new_status"] for e in picked_up.json()["events"]] == [
+        "created",
+        "assigned",
+        "picked_up",
+    ]
+    assert picked_up.json() == client.get(url, headers=headers).json()
